@@ -2,8 +2,10 @@
 
 from collections.abc import AsyncGenerator
 
+from google.genai import types
+
 from app.config import get_settings
-from app.rag.embeddings import get_openai_client
+from app.rag.embeddings import get_genai_client
 from app.rag.prompts import SYSTEM_PROMPT, format_context
 from app.rag.retriever import RetrievedChunk
 
@@ -19,18 +21,33 @@ async def stream_answer(
     (most recent turns only; the current question is passed separately).
     """
     settings = get_settings()
-    client = get_openai_client()
+    client = get_genai_client()
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT.format(context=format_context(chunks))}]
-    messages.extend(history)
-    messages.append({"role": "user", "content": question})
+    # Gemini only accepts the "user" and "model" roles; the grounding prompt is
+    # passed separately as a system instruction rather than as a turn.
+    contents = [
+        types.Content(
+            role="model" if turn["role"] == "assistant" else "user",
+            parts=[types.Part.from_text(text=turn["content"])],
+        )
+        for turn in history
+    ]
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=question)]))
 
-    stream = await client.chat.completions.create(
+    thinking = (
+        types.ThinkingConfig(thinking_level=settings.thinking_level)
+        if settings.thinking_level
+        else None
+    )
+    stream = await client.aio.models.generate_content_stream(
         model=settings.chat_model,
-        messages=messages,
-        temperature=0,
-        stream=True,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT.format(context=format_context(chunks)),
+            temperature=0,
+            thinking_config=thinking,
+        ),
     )
     async for event in stream:
-        if event.choices and event.choices[0].delta.content:
-            yield event.choices[0].delta.content
+        if event.text:
+            yield event.text

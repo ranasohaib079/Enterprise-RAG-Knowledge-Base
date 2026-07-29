@@ -19,10 +19,10 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+asyncpg://rag:rag@db:5432/rag
-      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in .env}
-      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
-      CHAT_MODEL: ${CHAT_MODEL:-gpt-4o-mini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
+      CHAT_MODEL: ${CHAT_MODEL:-gemini-3.6-flash}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-gemini-embedding-001}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-768}
     ports:
       - "8000:8000"
     volumes:

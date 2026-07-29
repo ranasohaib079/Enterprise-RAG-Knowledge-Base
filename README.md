@@ -5,7 +5,7 @@ Upload dense, multi-page PDFs (legal contracts, research papers, 10-K filings) a
 ## Quick start
 
 ```bash
-cp .env.example .env   # add your OPENAI_API_KEY
+cp .env.example .env   # add your GEMINI_API_KEY
 docker compose up --build
 ```
 
@@ -33,7 +33,7 @@ flowchart LR
         ChatTables[conversations and messages]
     end
 
-    LLM[OpenAI API or local model]
+    LLM[Google Gemini API]
 
     Upload -->|POST PDF| DocsAPI --> Ingest
     Ingest -->|parse, chunk, embed| DocsTable
@@ -50,12 +50,12 @@ flowchart LR
 1. **Upload** — `POST /api/documents` stores the PDF on disk and creates a `documents` row with status `pending`. Ingestion runs as a FastAPI background task; the UI polls until it finishes.
 2. **Parse** — `pypdf` extracts text page by page, so every chunk keeps its page number.
 3. **Chunk** — LangChain's `RecursiveCharacterTextSplitter` (~1000 chars, 150 overlap). Pages are split independently, so each chunk maps to exactly one page and citations stay precise.
-4. **Embed** — chunks are batch-embedded (`text-embedding-3-small` by default) and inserted into the `chunks` table with a pgvector `vector(1536)` column, indexed with HNSW (cosine).
+4. **Embed** — chunks are batch-embedded (`gemini-embedding-001` by default, with the `RETRIEVAL_DOCUMENT` task type) and inserted into the `chunks` table with a pgvector `vector(768)` column, indexed with HNSW (cosine).
 5. **Ready / failed** — the document row is marked `ready` with page/chunk counts, or `failed` with the error message shown in the UI.
 
 ### Query pipeline
 
-1. The question is embedded and pgvector returns the top-k (default 6) most similar chunks, optionally filtered to one document.
+1. The question is embedded (with the `RETRIEVAL_QUERY` task type) and pgvector returns the top-k (default 6) most similar chunks, optionally filtered to one document.
 2. If every retrieved chunk scores below a similarity threshold, the API answers "I could not find that information" instead of letting the model guess.
 3. Otherwise the chunks are formatted as numbered excerpts into a grounding system prompt that instructs the model to answer only from context and cite excerpts as `[1]`, `[2]`, ...
 4. The answer streams back over Server-Sent Events. The `sources` event (chunk text, page number, similarity score) arrives before the first token, so provenance is visible immediately.
@@ -66,7 +66,7 @@ flowchart LR
 | Table | Purpose |
 | --- | --- |
 | `documents` | Uploaded PDFs with ingestion status (`pending → processing → ready / failed`), page and chunk counts |
-| `chunks` | Chunk text + `vector(1536)` embedding, page number, HNSW cosine index |
+| `chunks` | Chunk text + `vector(768)` embedding, page number, HNSW cosine index |
 | `conversations` | Chat sessions, optionally scoped to one document |
 | `messages` | User/assistant turns; assistant messages store their cited sources as JSON |
 
@@ -75,7 +75,7 @@ flowchart LR
 - **Frontend** — React 18 + TypeScript + Vite, Tailwind CSS, SSE streaming chat with expandable source cards.
 - **Backend** — FastAPI, async SQLAlchemy 2, Alembic migrations, `sse-starlette`.
 - **Vector store** — Postgres + pgvector: relational data and embeddings live in one database, no extra infrastructure.
-- **LLM** — any OpenAI-compatible endpoint. Set `OPENAI_BASE_URL` (e.g. `http://localhost:11434/v1` for Ollama) plus `EMBEDDING_MODEL` / `CHAT_MODEL` to swap providers without code changes.
+- **LLM** — Google Gemini via the official `google-genai` SDK: `gemini-3.6-flash` for grounded answers (streamed) and `gemini-embedding-001` for embeddings. Both are swappable via `CHAT_MODEL` / `EMBEDDING_MODEL`.
 
 ## Local development (without Docker)
 
@@ -86,7 +86,7 @@ flowchart LR
 # 2. Backend
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp ../.env.example .env   # set OPENAI_API_KEY and DATABASE_URL if not default
+cp ../.env.example .env   # set GEMINI_API_KEY and DATABASE_URL if not default
 .venv/bin/alembic upgrade head
 .venv/bin/uvicorn app.main:app --reload --port 8000
 
@@ -115,10 +115,11 @@ All settings live in `backend/app/config.py` and are overridable via environment
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | — | LLM provider key (required) |
-| `OPENAI_BASE_URL` | OpenAI | Any OpenAI-compatible endpoint (Ollama, vLLM, ...) |
-| `EMBEDDING_MODEL` | `text-embedding-3-small` | Embedding model (`EMBEDDING_DIMENSIONS` must match) |
-| `CHAT_MODEL` | `gpt-4o-mini` | Chat completion model |
+| `GEMINI_API_KEY` | — | Google Gemini API key (required) |
+| `EMBEDDING_MODEL` | `gemini-embedding-001` | Embedding model (`EMBEDDING_DIMENSIONS` must match) |
+| `EMBEDDING_DIMENSIONS` | 768 | Vector width; changing it requires recreating the database |
+| `CHAT_MODEL` | `gemini-3.6-flash` | Chat model. Note that `gemini-2.5-flash` returns 404 for API keys created after its deprecation |
+| `THINKING_LEVEL` | `low` | Gemini 3 thinking effort (`low` / `high`). Leave empty to send no thinking config, which is required for Gemini 2.x models |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | 1000 / 150 | Chunking parameters |
 | `TOP_K` | 6 | Retrieved chunks per question |
 | `SCORE_THRESHOLD` | 0.15 | Minimum cosine similarity before answering "not found" |

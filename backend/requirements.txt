@@ -10,5 +10,5 @@ pydantic-settings>=2.6
 python-multipart>=0.0.17
 pypdf>=5.1
 langchain-text-splitters>=0.3
-openai>=1.55
+google-genai>=1.28.0
 sse-starlette>=2.1

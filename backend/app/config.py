@@ -9,12 +9,21 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "postgresql+asyncpg://rag:rag@localhost:5432/rag"
 
-    # LLM provider (any OpenAI-compatible endpoint works, e.g. Ollama)
-    openai_api_key: str = ""
-    openai_base_url: str | None = None
-    embedding_model: str = "text-embedding-3-small"
-    embedding_dimensions: int = 1536
-    chat_model: str = "gpt-4o-mini"
+    # LLM provider: Google Gemini via the official google-genai SDK
+    gemini_api_key: str = ""
+    chat_model: str = "gemini-3.6-flash"
+    embedding_model: str = "gemini-embedding-001"
+    embedding_dimensions: int = 768
+    # "low" keeps latency to the first streamed token down, which suits grounded
+    # extraction. Set empty to send no thinking config at all: Gemini 2.x models
+    # reject thinking_level and expect a token budget instead.
+    thinking_level: str = "low"
+    # google-genai does not retry at all unless retry options are supplied. The
+    # free tier meters embeddings per text (not per request) over a 60s window,
+    # so the backoff has to be able to outlast a full window.
+    retry_attempts: int = 6
+    retry_initial_delay: float = 8.0
+    retry_max_delay: float = 90.0
 
     # Ingestion
     upload_dir: str = "data/uploads"
